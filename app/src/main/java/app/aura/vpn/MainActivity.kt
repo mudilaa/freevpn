@@ -17,6 +17,7 @@ import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
+    private val profileStore by lazy { ProfileStore(this) }
     private val subscriptionExecutor = Executors.newSingleThreadExecutor()
     private var connectAfterConsent = false
     private var pendingProfileId = -1L
@@ -46,7 +47,7 @@ class MainActivity : Activity() {
 
                 override fun onPageFinished(view: WebView, url: String) {
                     if (!url.startsWith("file:///android_asset/")) return
-                    val stored = ProfileStore(this@MainActivity).json().toString()
+                    val stored = profileStore.json().toString()
                     view.evaluateJavascript(
                         "window.loadAuraServers && window.loadAuraServers($stored);" +
                             "window.onAuraVpnState && window.onAuraVpnState({connected:${AuraVpnService.connected}});",
@@ -68,6 +69,7 @@ class MainActivity : Activity() {
             @Suppress("DEPRECATION")
             registerReceiver(stateReceiver, filter)
         }
+        refreshSubscriptions(force = false)
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -112,12 +114,58 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun refreshSubscriptions(force: Boolean) {
+        subscriptionExecutor.execute {
+            val store = profileStore
+            val due = if (force) {
+                store.allSubscriptions()
+            } else {
+                store.subscriptionsDue(
+                    System.currentTimeMillis(),
+                    SUBSCRIPTION_REFRESH_INTERVAL_MS
+                )
+            }
+            if (due.isEmpty() && !force) return@execute
+
+            var refreshed = 0
+            var failed = 0
+            due.forEach { subscription ->
+                store.markSubscriptionAttempted(subscription.id, System.currentTimeMillis())
+                try {
+                    store.replaceSubscription(
+                        subscription.url,
+                        SubscriptionImporter.fetch(subscription.url)
+                    )
+                    refreshed++
+                } catch (e: Exception) {
+                    Log.e("AuraVpn", "Failed to refresh subscription ${subscription.id}", e)
+                    failed++
+                }
+            }
+
+            val result = JSONObject()
+                .put("refreshed", refreshed)
+                .put("failed", failed)
+                .put("total", due.size)
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    val stored = store.json()
+                    webView.evaluateJavascript(
+                        "window.loadAuraServers && window.loadAuraServers($stored);" +
+                            "window.onAuraSubscriptionRefreshResult && window.onAuraSubscriptionRefreshResult($result);",
+                        null
+                    )
+                }
+            }
+        }
+    }
+
     inner class VpnBridge {
         @JavascriptInterface
         fun addServer(link: String): String {
             return try {
                 val profile = ProfileLinks.parse(link)
-                val id = ProfileStore(this@MainActivity).add(profile)
+                val id = profileStore.add(profile)
                 JSONObject()
                     .put("id", id)
                     .put("name", profile.name)
@@ -134,11 +182,8 @@ class MainActivity : Activity() {
             subscriptionExecutor.execute {
                 val result = JSONObject().put("requestId", requestId)
                 try {
-                    val store = ProfileStore(this@MainActivity)
-                    val imported = store.addAll(SubscriptionImporter.fetch(url))
-                    if (imported.isEmpty()) {
-                        throw IllegalArgumentException("Все серверы этой подписки уже добавлены")
-                    }
+                    val store = profileStore
+                    val imported = store.replaceSubscription(url, SubscriptionImporter.fetch(url))
                     val profiles = org.json.JSONArray()
                     imported.forEach { stored ->
                         profiles.put(JSONObject()
@@ -169,7 +214,7 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun removeServer(id: Long) {
-            ProfileStore(this@MainActivity).remove(id)
+            profileStore.remove(id)
         }
 
         @JavascriptInterface
@@ -196,7 +241,12 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
-        fun getServers(): String = ProfileStore(this@MainActivity).json().toString()
+        fun refreshSubscriptions() {
+            this@MainActivity.refreshSubscriptions(force = true)
+        }
+
+        @JavascriptInterface
+        fun getServers(): String = profileStore.json().toString()
 
         @JavascriptInterface
         fun isConnected(): Boolean = AuraVpnService.connected
@@ -204,5 +254,6 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_VPN = 7104
+        private const val SUBSCRIPTION_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000L
     }
 }

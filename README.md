@@ -7,10 +7,11 @@ Supported imports: `vless://` (including Reality), `vmess://`, `trojan://`,
 `ss://`, `hysteria2://` / `hy2://`, and HTTPS subscriptions containing
 supported links as plain text or Base64. Subscription requests retry with
 common client User-Agent values if the provider says the device is unsupported.
-Subscription links are fetched once; profiles are saved individually and are
-not automatically refreshed. The app requests Android's VPN permission on the
-first connection and routes device traffic through the selected profile. TLS
-certificate validation stays enabled.
+Subscriptions are refreshed when the app opens, at most once per 24 hours, or
+manually from the server list; their URLs are stored in app-private storage.
+The app requests Android's VPN permission on the first connection and routes
+device traffic through the selected profile. TLS certificate validation stays
+enabled.
 
 Each server has a manual TCP-connect latency check. This measures the server
 port's TCP response time, not end-to-end VPN throughput; UDP-only servers may

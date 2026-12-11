@@ -169,10 +169,11 @@ const WCOL={g1:'#b05aa8',g2:'#17a398',g3:'#ff6a5e',g4:'#9aa0a6',g5:'#9a86ff'};
 const SK='aura-v3';
 let S={tab:'home',sub:'th',sel:1,on:false,busy:false,theme:'cobalt',font:'theme',anim:!matchMedia('(prefers-reduced-motion:reduce)').matches,pc:1,mb:false,txOn:false,tx:'#ffffff',wp:'none',wb:8,wd:35,img:'',wcol:'',pvOn:true,sort:'none',
 cu:{ac:'#ff8a3d',bg:'#120b0a'},btn:{shape:'circle',fill:'grad',icon:'pwr',anim:'rings',size:124,glow:60,speed:3,col:'',idle:false,label:true},
-servers:[{id:1,fl:'🇩🇪',n:'Германия · Франкфурт',p:'VLESS',tr:'Reality',b:38},{id:2,fl:'🇳🇱',n:'Нидерланды · Амстердам',p:'VLESS',tr:'WS+TLS',b:46},{id:3,fl:'🇫🇮',n:'Финляндия · Хельсинки',p:'VMess',tr:'gRPC',b:29},{id:4,fl:'🇸🇪',n:'Швеция · Стокгольм',p:'Trojan',tr:'TCP+TLS',b:55},{id:5,fl:'🇺🇸',n:'США · Нью-Йорк',p:'VLESS',tr:'Reality',b:128},{id:6,fl:'🇯🇵',n:'Япония · Токио',p:'Shadowsocks',tr:'AEAD',b:196},{id:7,fl:'🇸🇬',n:'Сингапур',p:'VMess',tr:'WS',b:240},{id:8,fl:'🇹🇷',n:'Турция · Стамбул',p:'Hysteria2',tr:'QUIC',b:72}],
+servers:[],
 cfg:{kill:true,auto:false,lan:true,mux:false,frag:true,sniff:true,insec:false,ipv6:false,notif:true,upd:true,hap:true,route:'Обход локальных',dns:'1.1.1.1',pt:'TCP',to:'3000',url:'https://www.gstatic.com/generate_204',port:'10808',sub:'https://sub.aura-demo.net/u/demo',lang:'Русский',mtu:'1500'}};
 const KEYS=['theme','font','anim','pc','mb','txOn','tx','wp','wb','wd','wcol','cu','sel','servers','sub','btn','cfg'];
 try{const r=JSON.parse(localStorage.getItem(SK));if(r)KEYS.forEach(k=>{if(r[k]!==undefined)S[k]=(typeof S[k]==='object'&&!Array.isArray(S[k]))?Object.assign(S[k],r[k]):r[k]});S.img=localStorage.getItem(SK+'-img')||''}catch(e){}
+S.servers=S.servers.filter(s=>s&&s.uri);
 const save=()=>{try{const o={};KEYS.forEach(k=>o[k]=S[k]);localStorage.setItem(SK,JSON.stringify(o))}catch(e){}};
 const P_=(p)=>{const a=p.split('.'),l=a.pop();let o=S;a.forEach(k=>o=o[k]);return[o,l]};
 function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('show'),1900)}
@@ -223,21 +224,24 @@ if(S.img&&!S.wcol){const im=new Image();im.onload=()=>{avg(im);applyTheme()};im.
 function setWp(id){S.wp=id;if(id==='img'&&!S.img){$('#fi').click();return}save();applyTheme();draw()}
 /* connection */
 const ping={};let up=0,dn=0,tot=0,secs=0,hist=Array(30).fill(0),timer=null;
-const cur=()=>S.servers.find(s=>s.id===S.sel)||S.servers[0];
+const cur=()=>S.servers.find(s=>s.id===S.sel)||S.servers[0]||{id:null,fl:'🌐',n:'Сервер не выбран',p:'—',tr:'Добавьте конфигурацию'};
 const pc=v=>v==null?'none':v==='t'?'bad':v<80?'good':v<150?'midc':'bad';
 const pt=v=>v==null?'—':v==='…'?'…':v==='t'?'таймаут':v+' мс';
 const fmt=b=>b>1048576?(b/1048576).toFixed(1)+' МБ/с':(b/1024).toFixed(0)+' КБ/с';
 const fb=b=>b>1073741824?(b/1073741824).toFixed(2)+' ГБ':(b/1048576).toFixed(1)+' МБ';
 const hms=s=>[s/3600|0,s/60%60|0,s%60].map(x=>String(x).padStart(2,'0')).join(':');
 function upd(id){document.querySelectorAll(`[data-p="${id}"]`).forEach(e=>{e.className='pg '+pc(ping[id]);e.textContent=pt(ping[id])})}
-function testOne(s){ping[s.id]='…';upd(s.id);return new Promise(res=>setTimeout(()=>{const v=Math.round(s.b*(.85+R()*.4));ping[s.id]=v>+S.cfg.to?'t':v;upd(s.id);res()},300+R()*900))}
-async function testAll(){toast('Проверка пинга…');await Promise.all(S.servers.map(testOne));toast('Проверка завершена')}
+function testOne(s){if(!s)return;ping[s.id]=null;upd(s.id);toast('Измерение пинга пока недоступно')}
+async function testAll(){toast('Измерение пинга пока недоступно')}
 const stText=()=>S.busy?'Подключение…':S.on?'Подключено':'Нажмите для подключения';
 function hs(){const p=$('#hero .pw');if(p){p.classList.toggle('on-state',S.on);p.classList.toggle('busy',S.busy)}const a=$('#st');if(a)a.textContent=stText();const b=$('#pill');if(b){b.className='pill '+(S.on?'on':'');b.textContent=S.on?'● Защищено':'Не защищено'}const m=$('#tm');if(m)m.textContent=S.on?hms(secs):''}
 function toggle(){if(S.busy)return;buzz();
- if(S.on){S.on=false;clearInterval(timer);up=dn=0;hist.fill(0);toast('Отключено');hs();return}
- S.busy=true;hs();setTimeout(()=>{S.busy=false;S.on=true;secs=0;tot=0;toast('Подключено · '+cur().n.split(' ·')[0]);
- timer=setInterval(()=>{secs++;dn=R()*3e6+4e5;up=dn*(.15+R()*.2);tot+=dn+up;hist.push(dn);hist.shift();live()},1000);hs()},1300)}
+ if(!window.AndroidVpn){toast('Откройте Aura VPN на Android');return}
+ if(S.on){window.AndroidVpn.disconnect();return}
+ if(!cur().id){toast('Сначала добавьте сервер');go('servers');return}
+ S.busy=true;hs();window.AndroidVpn.connect(cur().id)}
+window.onAuraVpnState=(state)=>{const wasOn=S.on,wasBusy=S.busy;S.busy=false;S.on=!!state.connected;clearInterval(timer);if(S.on){secs=0;timer=setInterval(()=>{secs++;hs()},1000);if(!wasOn)toast('VPN подключён')}else{secs=0;up=dn=tot=0;if(state.error)toast(state.error);else if(wasOn||wasBusy)toast('VPN отключён')}hs();save()};
+window.loadAuraServers=(list)=>{try{S.servers=(typeof list==='string'?JSON.parse(list):list).map(s=>({...s,fl:'🌐',p:s.protocol,tr:s.transport}));if(!S.servers.some(s=>s.id===S.sel))S.sel=S.servers[0]?.id||null;save();draw()}catch(e){toast('Не удалось загрузить список серверов')}};
 function spark(){const m=Math.max(...hist,1),p=hist.map((v,i)=>`${i/(hist.length-1)*300},${50-v/m*44}`).join(' ');return `<svg id="spark" viewBox="0 0 300 52" preserveAspectRatio="none"><defs><linearGradient id="g" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--ac)" stop-opacity=".35"/><stop offset="1" stop-color="var(--ac)" stop-opacity="0"/></linearGradient></defs><polygon points="0,52 ${p} 300,52" fill="url(#g)"/><polyline points="${p}" fill="none" stroke="var(--ac)" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`}
 function live(){const q=id=>document.getElementById(id);if(!q('dn'))return;q('tm').textContent=hms(secs);q('dn').textContent=fmt(dn);q('upl').textContent=fmt(up);q('tt').textContent=fb(tot);q('sp').innerHTML=spark()}
 /* connect button */
@@ -257,14 +261,14 @@ const sel=(p,t,o,d,lab)=>{const[x,l]=P_(p);return `<div class="s"><div class="gr
 /* pages */
 function home(){const c=cur();return `<div class="top"><div class="logo">Aura</div><div id="pill" class="pill ${S.on?'on':''}">${S.on?'● Защищено':'Не защищено'}</div></div>
 <div class="hero" id="hero">${btnHTML(S.on,S.busy,S.btn,'toggle()')}${S.btn.label?`<div id="st">${stText()}</div><div id="tm">${S.on?hms(secs):''}</div>`:''}</div>
-<button class="card srv" onclick="go('servers')"><div class="fl">${c.fl}</div><div class="grow"><div class="nm">${c.n}</div><div class="sub"><span class="tag">${c.p}</span>${c.tr}</div></div><div class="pg ${pc(ping[c.id])}" data-p="${c.id}">${pt(ping[c.id])}</div></button>
-<div class="card"><div class="stats"><div><div class="sub">${ic('dn','style="width:14px;height:14px"')} Загрузка</div><b id="dn">${fmt(dn)}</b></div><div><div class="sub">${ic('up','style="width:14px;height:14px"')} Отдача</div><b id="upl">${fmt(up)}</b></div></div><div id="sp">${spark()}</div><div class="sub" style="margin-top:6px">Всего за сессию: <span id="tt">${fb(tot)}</span></div></div>
-<div class="card"><div class="sub">Режим: ${S.cfg.route} · DNS ${S.cfg.dns} · Порт ${S.cfg.port}</div></div>`}
-function servers(){let l=[...S.servers];if(S.sort==='ping')l.sort((a,b)=>(typeof ping[a.id]=='number'?ping[a.id]:9e3)-(typeof ping[b.id]=='number'?ping[b.id]:9e3));
- return `<h1>Серверы</h1><div class="bar"><button class="btn pr" onclick="testAll()">${ic('bolt')} Пинг всех</button><button class="btn" onclick="sheet('add')">${ic('plus')} Добавить</button><button class="btn" onclick="S.sort=S.sort==='ping'?'none':'ping';draw(1)">${S.sort==='ping'?'По пингу ✓':'Сортировка'}</button></div><div>`+
- (l.length?l.map((s,i)=>`<div class="row ${s.id===S.sel?'sel':''}" style="--i:${i}" data-id="${s.id}" onclick="pick(${s.id})" role="button" tabindex="0"><div class="fl">${s.fl}</div><div class="grow"><div class="nm">${s.n}</div><div class="sub"><span class="tag">${s.p}</span>${s.tr}</div></div><div class="pg ${pc(ping[s.id])}" data-p="${s.id}" onclick="event.stopPropagation();testOne(S.servers.find(x=>x.id==${s.id}))">${pt(ping[s.id])}</div>${ic('ck','class="i ck"')}<button class="del" aria-label="Удалить" onclick="event.stopPropagation();rm(${s.id},this)">${ic('x','style="width:18px;height:18px"')}</button></div>`).join(''):'<div class="empty">Список пуст. Добавьте сервер по ссылке или обновите подписку.</div>')+'</div>'}
-function pick(id){buzz();S.sel=id;save();document.querySelectorAll('.row').forEach(r=>r.classList.toggle('sel',r.dataset.id==id));if(S.on){S.on=false;clearInterval(timer);hs();setTimeout(toggle,350)}}
-function rm(id,el){const r=el.closest('.row');r.classList.add('gone');setTimeout(()=>{S.servers=S.servers.filter(s=>s.id!==id);if(S.sel===id&&S.servers[0])S.sel=S.servers[0].id;save();r.remove();toast('Сервер удалён')},280)}
+<button class="card srv" onclick="go('servers')"><div class="fl">${c.fl}</div><div class="grow"><div class="nm">${c.n}</div><div class="sub"><span class="tag">${c.p}</span>${c.tr}</div></div><div class="pg ${c.id?pc(ping[c.id]):'none'}" ${c.id?`data-p="${c.id}"`:''}>${c.id?pt(ping[c.id]):'Добавить'}</div></button>
+<div class="card"><div class="sub">Счётчики трафика появятся в следующей версии. Приложение не подменяет их случайными значениями.</div></div>
+<div class="card"><div class="sub">Режим: весь трафик через VPN · DNS: 1.1.1.1</div></div>`}
+function servers(){const l=[...S.servers];
+ return `<h1>Серверы</h1><div class="bar"><button class="btn pr" onclick="sheet('add')">${ic('plus')} Добавить сервер</button></div><div class="card"><div class="sub">Импорт ссылок VLESS, VMess, Trojan, Shadowsocks и Hysteria2. Серверы не предустановлены.</div></div><div>`+
+ (l.length?l.map((s,i)=>`<div class="row ${s.id===S.sel?'sel':''}" style="--i:${i}" data-id="${s.id}" onclick="pick(${s.id})" role="button" tabindex="0"><div class="fl">${s.fl}</div><div class="grow"><div class="nm">${s.n}</div><div class="sub"><span class="tag">${s.p}</span>${s.tr}</div></div>${ic('ck','class="i ck"')}<button class="del" aria-label="Удалить" onclick="event.stopPropagation();rm(${s.id},this)">${ic('x','style="width:18px;height:18px"')}</button></div>`).join(''):'<div class="empty">Список пуст. Добавьте свою ссылку конфигурации.</div>')+'</div>'}
+function pick(id){buzz();if(S.on)window.AndroidVpn?.disconnect();S.sel=id;save();document.querySelectorAll('.row').forEach(r=>r.classList.toggle('sel',r.dataset.id==id));draw()}
+function rm(id,el){const r=el.closest('.row');r.classList.add('gone');setTimeout(()=>{if(S.on&&S.sel===id)window.AndroidVpn?.disconnect();window.AndroidVpn?.removeServer(id);S.servers=S.servers.filter(s=>s.id!==id);if(S.sel===id)S.sel=S.servers[0]?.id||null;save();r.remove();draw();toast('Сервер удалён')},280)}
 const tile=t=>{t=res(t);return `<span class="pvt" style="background:${t.bg}"><i style="background:${t.ac}"></i></span>`};
 function themes(){const c=res(TH.find(x=>x.id===S.theme)||TH[1]),T=TH.find(x=>x.id===S.theme);
  return `<div class="card th on" style="margin-bottom:6px">${tile(T)}<div class="grow"><div class="nm" style="color:var(--ac)">${T.n}</div><div class="sub">${T.d||'Базовая тема без анимированного фона.'}</div></div></div>
@@ -297,13 +301,9 @@ const SUBS=[['th','Темы'],['wp','Обои'],['bt','Кнопка']];
 function look(){const k=SUBS.findIndex(x=>x[0]===S.sub);return `<h1>Оформление</h1><div class="seg" style="--k:${k}">${SUBS.map(s=>`<button class="${S.sub===s[0]?'on':''}" onclick="subT('${s[0]}')">${s[1]}</button>`).join('')}</div><div id="subc">${{th:themes,wp:wall,bt:butn}[S.sub]()}</div>`}
 function subT(k){if(k===S.sub)return;const d=SUBS.findIndex(x=>x[0]===k)>SUBS.findIndex(x=>x[0]===S.sub)?'r':'l';S.sub=k;const sg=$('.seg');sg.style.setProperty('--k',SUBS.findIndex(x=>x[0]===k));sg.querySelectorAll('button').forEach((b,i)=>b.classList.toggle('on',SUBS[i][0]===k));const c=$('#subc');c.className='';c.innerHTML={th:themes,wp:wall,bt:butn}[k]();void c.offsetWidth;c.className='anim '+d}
 function settings(){return `<h1>Настройки</h1>
-<div class="grp">Подписка</div><div class="card set"><div class="s"><div class="grow"><div class="t">Ссылка подписки</div><div class="sub" style="word-break:break-all">${S.cfg.sub}</div></div></div><div class="s"><button class="btn" style="width:100%" onclick="sheet('sub')">${ic('sync')} Обновить серверы</button></div>${tg('cfg.upd','Автообновление','Раз в 12 часов')}</div>
-<div class="grp">Соединение</div><div class="card set">${tg('cfg.kill','Kill Switch','Блокировать трафик при обрыве')}${tg('cfg.auto','Автоподключение','При запуске приложения')}${tg('cfg.lan','Разрешить LAN','Доступ к устройствам в сети')}${tg('cfg.ipv6','IPv6')}${sel('cfg.mtu','MTU',['1280','1400','1500'])}</div>
-<div class="grp">Маршрутизация</div><div class="card set">${sel('cfg.route','Режим',['Весь трафик','Обход локальных','Обход РФ','Только заблокированные'])}${sel('cfg.dns','DNS',['1.1.1.1','8.8.8.8','9.9.9.9','77.88.8.8','DoH Cloudflare'])}${tg('cfg.sniff','Sniffing','Определять домен по трафику')}<div class="s"><div class="grow"><div class="t">Приложения</div><div class="sub">Раздельное туннелирование</div></div><button class="btn" onclick="sheet('apps')">Выбрать</button></div></div>
-<div class="grp">Дополнительно</div><div class="card set">${tg('cfg.mux','Mux','Мультиплексирование соединений')}${tg('cfg.frag','Фрагментация','Обход DPI')}${tg('cfg.insec','Разрешить небезопасные','Пропуск проверки TLS')}<div class="s"><div class="grow"><div class="t">Локальный порт</div></div><input class="tx" style="width:90px;text-align:center" value="${S.cfg.port}" inputmode="numeric" onchange="sv('cfg.port',this.value)"></div></div>
-<div class="grp">Проверка пинга</div><div class="card set">${sel('cfg.pt','Метод',['TCP','HTTP','ICMP'])}${sel('cfg.to','Таймаут, мс',['1000','3000','5000'])}<div class="s col"><div class="t">Тестовый URL</div><input class="tx" value="${S.cfg.url}" onchange="sv('cfg.url',this.value)"></div></div>
-<div class="grp">Приложение</div><div class="card set">${tg('cfg.notif','Уведомления')}${tg('cfg.hap','Вибрация')}${sel('cfg.lang','Язык',['Русский','English','Українська'])}<div class="s"><div class="grow"><div class="t">Сбросить всё</div></div><button class="btn" onclick="try{localStorage.removeItem(SK);localStorage.removeItem(SK+'-img')}catch(e){};location.reload()">Сброс</button></div></div>
-<p class="sub" style="text-align:center;margin:18px 0">Aura 2.0 · Xray core 1.8 (демо)</p>`}
+<div class="grp">VPN</div><div class="card set"><div class="s"><div class="grow"><div class="t">Маршрутизация</div><div class="sub">Весь сетевой трафик устройства проходит через выбранный сервер.</div></div></div><div class="s"><div class="grow"><div class="t">DNS</div><div class="sub">1.1.1.1 через VPN-туннель</div></div></div><div class="s"><div class="grow"><div class="t">Безопасность</div><div class="sub">Проверка TLS-сертификатов включена. VPN разрешение Android запрашивается при подключении.</div></div></div></div>
+<div class="grp">Приложение</div><div class="card set">${tg('cfg.hap','Вибрация') }<div class="s"><div class="grow"><div class="t">Сбросить оформление</div><div class="sub">Удалить локальные настройки внешнего вида</div></div><button class="btn" onclick="try{localStorage.removeItem(SK);localStorage.removeItem(SK+'-img')}catch(e){};location.reload()">Сброс</button></div></div>
+<p class="sub" style="text-align:center;margin:18px 0">Aura VPN · sing-box 1.14.9</p>`}
 /* sheets */
 function sheet(k){const s=$('#sheet');
  if(k==='add')s.innerHTML=`<h2>Новый сервер</h2><p class="sub">Вставьте ссылку vless://, vmess://, trojan:// или ss://</p><input class="tx" id="lk" placeholder="vless://uuid@host:443?…"><button class="btn pr" onclick="addSrv()">Добавить</button><button class="btn" onclick="closeS()">Отмена</button>`;
@@ -311,9 +311,10 @@ function sheet(k){const s=$('#sheet');
  if(k==='apps')s.innerHTML=`<h2>Раздельное туннелирование</h2><p class="sub">Выбранные приложения идут напрямую, минуя VPN</p>`+['Банк','Яндекс Карты','Госуслуги','Telegram','Браузер'].map((a,i)=>`<div class="s"><div class="grow t">${a}</div><button class="sw ${i<3?'on':''}" aria-label="${a}" onclick="this.classList.toggle('on')"></button></div>`).join('')+`<button class="btn pr" onclick="closeS()">Готово</button>`;
  $('#ov').classList.remove('out');$('#ov').classList.add('show')}
 function closeS(){const o=$('#ov');o.classList.add('out');setTimeout(()=>o.classList.remove('show','out'),220)}
-function addSrv(){const v=$('#lk').value.trim();if(!/^(vless|vmess|trojan|ss|hysteria2):\/\//i.test(v)){toast('Нужна ссылка vless://, vmess://…');return}
- const p=v.split('://')[0].toUpperCase(),h=(v.match(/@([^:?#\/]+)/)||[0,'custom.host'])[1];
- S.servers.push({id:Date.now(),fl:'🌐',n:'Свой · '+h,p:p==='SS'?'Shadowsocks':p[0]+p.slice(1).toLowerCase(),tr:'TCP',b:60+R()*100|0});save();closeS();draw(1);toast('Сервер добавлен')}
+function addSrv(){const v=$('#lk').value.trim();if(!window.AndroidVpn){toast('Добавление доступно в приложении Android');return}
+ let p;try{p=JSON.parse(window.AndroidVpn.addServer(v))}catch(e){toast('Не удалось разобрать ссылку');return}
+ if(p.error){toast(p.error);return}
+ S.servers.push({id:p.id,fl:'🌐',n:p.name,p:p.protocol,tr:p.transport});S.sel=p.id;save();closeS();draw(1);toast('Сервер добавлен')}
 /* nav */
 const TABS=[['home','Главная','home'],['servers','Серверы','globe'],['look','Оформление','pal'],['settings','Настройки','gear']];
 function navInit(){const n=$('#nav');n.innerHTML='<div class="ind"></div>'+TABS.map(t=>`<button data-t="${t[0]}" onclick="go('${t[0]}')">${ic(t[2])}${t[1]}</button>`).join('');navSet()}

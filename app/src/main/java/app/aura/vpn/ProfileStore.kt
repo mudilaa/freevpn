@@ -5,6 +5,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicLong
 
+data class StoredProfile(val id: Long, val profile: ServerProfile)
+
 class ProfileStore(context: Context) {
     private val preferences = context.getSharedPreferences("aura-profiles", Context.MODE_PRIVATE)
     private val ids = AtomicLong(preferences.getLong("next-id", 1L))
@@ -23,6 +25,31 @@ class ProfileStore(context: Context) {
             .put("source", profile.source))
         preferences.edit().putString("profiles", raw.toString()).putLong("next-id", ids.get()).apply()
         return id
+    }
+
+    @Synchronized
+    fun addAll(servers: List<ServerProfile>): List<StoredProfile> {
+        val raw = profiles()
+        val sources = (0 until raw.length())
+            .mapNotNull { raw.getJSONObject(it).optString("source").takeIf(String::isNotBlank) }
+            .toMutableSet()
+        val added = servers.mapNotNull { profile ->
+            if (!sources.add(profile.source)) return@mapNotNull null
+            val id = ids.getAndIncrement()
+            raw.put(JSONObject()
+                .put("id", id)
+                .put("name", profile.name)
+                .put("protocol", profile.protocol)
+                .put("transport", profile.transport)
+                .put("server", profile.server)
+                .put("port", profile.port)
+                .put("source", profile.source))
+            StoredProfile(id, profile)
+        }
+        if (added.isNotEmpty()) {
+            preferences.edit().putString("profiles", raw.toString()).putLong("next-id", ids.get()).apply()
+        }
+        return added
     }
 
     @Synchronized

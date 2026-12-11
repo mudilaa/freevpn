@@ -4,7 +4,9 @@ Android VPN client using the sing-box core. No VPN servers are bundled; add a
 server link you control or have permission to use from **Servers → Add server**.
 
 Supported imports: `vless://` (including Reality), `vmess://`, `trojan://`,
-`ss://`, and `hysteria2://` / `hy2://`. The app requests Android's VPN
+`ss://`, `hysteria2://` / `hy2://`, and HTTPS subscriptions containing
+supported links as plain text or Base64. Subscription links are fetched once;
+profiles are saved individually and are not automatically refreshed. The app requests Android's VPN
 permission on the first connection and routes device traffic through the
 selected profile. TLS certificate validation stays enabled.
 
@@ -20,6 +22,5 @@ GPL-3.0-or-later; see `LICENSE` and `THIRD_PARTY_NOTICES.md`.
 
 ## Current limitations
 
-Server subscriptions, per-app routing, ping checks, and live traffic counters
-are not implemented. The UI does not show demo servers or simulated connection
-statistics.
+Per-app routing, ping checks, and live traffic counters are not implemented.
+The UI does not show demo servers or simulated connection statistics.

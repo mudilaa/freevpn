@@ -6,14 +6,18 @@ import android.content.BroadcastReceiver
 import android.content.IntentFilter
 import android.net.VpnService
 import android.os.Bundle
+import android.util.Log
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
+    private val subscriptionExecutor = Executors.newSingleThreadExecutor()
     private var connectAfterConsent = false
     private var pendingProfileId = -1L
     private val stateReceiver = object : BroadcastReceiver() {
@@ -73,6 +77,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        subscriptionExecutor.shutdown()
         unregisterReceiver(stateReceiver)
         webView.removeJavascriptInterface("AndroidVpn")
         webView.destroy()
@@ -102,6 +107,44 @@ class MainActivity : Activity() {
                     .toString()
             } catch (e: IllegalArgumentException) {
                 JSONObject().put("error", e.message ?: "Некорректная ссылка").toString()
+            }
+        }
+
+        @JavascriptInterface
+        fun importSubscription(url: String, requestId: Int) {
+            subscriptionExecutor.execute {
+                val result = JSONObject().put("requestId", requestId)
+                try {
+                    val store = ProfileStore(this@MainActivity)
+                    val imported = store.addAll(SubscriptionImporter.fetch(url))
+                    if (imported.isEmpty()) {
+                        throw IllegalArgumentException("Все серверы этой подписки уже добавлены")
+                    }
+                    val profiles = org.json.JSONArray()
+                    imported.forEach { stored ->
+                        profiles.put(JSONObject()
+                            .put("id", stored.id)
+                            .put("name", stored.profile.name)
+                            .put("protocol", stored.profile.protocol)
+                            .put("transport", stored.profile.transport))
+                    }
+                    result.put("profiles", profiles)
+                } catch (e: IllegalArgumentException) {
+                    result.put("error", e.message ?: "Некорректная ссылка подписки")
+                } catch (e: IOException) {
+                    result.put("error", e.message ?: "Не удалось загрузить подписку")
+                } catch (e: Exception) {
+                    Log.e("AuraVpn", "Failed to import subscription", e)
+                    result.put("error", "Не удалось обработать подписку")
+                }
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        webView.evaluateJavascript(
+                            "window.onAuraSubscriptionImported && window.onAuraSubscriptionImported($result);",
+                            null
+                        )
+                    }
+                }
             }
         }
 

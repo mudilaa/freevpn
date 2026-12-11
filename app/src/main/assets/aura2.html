@@ -306,15 +306,19 @@ function settings(){return `<h1>Настройки</h1>
 <p class="sub" style="text-align:center;margin:18px 0">Aura VPN · sing-box 1.14.9</p>`}
 /* sheets */
 function sheet(k){const s=$('#sheet');
- if(k==='add')s.innerHTML=`<h2>Новый сервер</h2><p class="sub">Вставьте ссылку vless://, vmess://, trojan:// или ss://</p><input class="tx" id="lk" placeholder="vless://uuid@host:443?…"><button class="btn pr" onclick="addSrv()">Добавить</button><button class="btn" onclick="closeS()">Отмена</button>`;
+ if(k==='add')s.innerHTML=`<h2>Новый сервер</h2><p class="sub">Вставьте ссылку сервера или HTTPS-подписку</p><input class="tx" id="lk" placeholder="vless://… или https://подписка"><button class="btn pr" onclick="addSrv()">Добавить</button><button class="btn" onclick="closeS()">Отмена</button>`;
  if(k==='sub')s.innerHTML=`<h2>Подписка</h2><input class="tx" id="sb" value="${S.cfg.sub}"><button class="btn pr" onclick="S.cfg.sub=$('#sb').value;save();closeS();toast('Серверы обновлены: '+S.servers.length)">Обновить</button><button class="btn" onclick="closeS()">Отмена</button>`;
  if(k==='apps')s.innerHTML=`<h2>Раздельное туннелирование</h2><p class="sub">Выбранные приложения идут напрямую, минуя VPN</p>`+['Банк','Яндекс Карты','Госуслуги','Telegram','Браузер'].map((a,i)=>`<div class="s"><div class="grow t">${a}</div><button class="sw ${i<3?'on':''}" aria-label="${a}" onclick="this.classList.toggle('on')"></button></div>`).join('')+`<button class="btn pr" onclick="closeS()">Готово</button>`;
  $('#ov').classList.remove('out');$('#ov').classList.add('show')}
 function closeS(){const o=$('#ov');o.classList.add('out');setTimeout(()=>o.classList.remove('show','out'),220)}
+let subscriptionRequestId=0;
 function addSrv(){const v=$('#lk').value.trim();if(!window.AndroidVpn){toast('Добавление доступно в приложении Android');return}
+ if(/^http:\/\//i.test(v)){toast('Подписки принимаются только по HTTPS');return}
+ if(/^https:\/\//i.test(v)){subscriptionRequestId++;const b=$('#sheet .btn.pr');b.disabled=true;b.textContent='Загрузка…';window.AndroidVpn.importSubscription(v,subscriptionRequestId);return}
  let p;try{p=JSON.parse(window.AndroidVpn.addServer(v))}catch(e){toast('Не удалось разобрать ссылку');return}
  if(p.error){toast(p.error);return}
  S.servers.push({id:p.id,fl:'🌐',n:p.name,p:p.protocol,tr:p.transport});S.sel=p.id;save();closeS();draw(1);toast('Сервер добавлен')}
+window.onAuraSubscriptionImported=result=>{if(result.requestId!==subscriptionRequestId)return;const b=$('#sheet .btn.pr');if(b){b.disabled=false;b.textContent='Добавить'}if(result.error){toast(result.error);return}result.profiles.forEach(p=>S.servers.push({id:p.id,fl:'🌐',n:p.name,p:p.protocol,tr:p.transport}));S.sel=result.profiles[0]?.id||S.sel;save();closeS();draw(1);toast(`Добавлено серверов: ${result.profiles.length}`)};
 /* nav */
 const TABS=[['home','Главная','home'],['servers','Серверы','globe'],['look','Оформление','pal'],['settings','Настройки','gear']];
 function navInit(){const n=$('#nav');n.innerHTML='<div class="ind"></div>'+TABS.map(t=>`<button data-t="${t[0]}" onclick="go('${t[0]}')">${ic(t[2])}${t[1]}</button>`).join('');navSet()}

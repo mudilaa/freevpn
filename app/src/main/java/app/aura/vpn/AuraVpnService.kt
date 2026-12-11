@@ -10,6 +10,7 @@ import android.net.VpnService
 import android.net.ConnectivityManager
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.system.OsConstants
 import android.util.Log
 import io.nekohasekai.libbox.BridgeOptions
@@ -35,7 +36,10 @@ import io.nekohasekai.libbox.TunOptions
 import io.nekohasekai.libbox.WIFIState
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.InetSocketAddress
 import java.net.NetworkInterface as JavaNetworkInterface
+import java.net.Socket
+import java.net.SocketTimeoutException
 import java.util.concurrent.Executors
 
 class AuraVpnService : VpnService(), PlatformInterface, CommandServerHandler {
@@ -55,6 +59,12 @@ class AuraVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 selectedProfileId = intent.getLongExtra(EXTRA_PROFILE_ID, -1)
                 startForeground(NOTIFICATION_ID, notification())
                 worker.execute { startTunnel() }
+            }
+            ACTION_PING -> {
+                val profileId = intent.getLongExtra(EXTRA_PROFILE_ID, -1)
+                val requestId = intent.getIntExtra(EXTRA_PING_REQUEST_ID, -1)
+                if (!connected) startForeground(NOTIFICATION_ID, notification("Проверка сервера…"))
+                worker.execute { checkPing(profileId, requestId) }
             }
         }
         return START_STICKY
@@ -143,6 +153,41 @@ class AuraVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         commandServer = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    private fun checkPing(profileId: Long, requestId: Int) {
+        var latency = -1L
+        var pingError = "Нет TCP-ответа"
+        try {
+            val profile = ProfileStore(this).get(profileId)
+                ?: throw IllegalArgumentException("Профиль не найден")
+            Socket().use { socket ->
+                if (!protect(socket)) error("Не удалось исключить проверку из VPN-туннеля")
+                val startedAt = SystemClock.elapsedRealtime()
+                socket.connect(InetSocketAddress(profile.server, profile.port), PING_TIMEOUT_MS)
+                latency = SystemClock.elapsedRealtime() - startedAt
+                pingError = ""
+            }
+        } catch (e: SocketTimeoutException) {
+            Log.i(TAG, "TCP ping timed out for profile $profileId")
+        } catch (e: Exception) {
+            Log.w(TAG, "TCP ping failed for profile $profileId", e)
+            pingError = e.message ?: pingError
+        }
+
+        sendBroadcast(Intent(ACTION_PING_RESULT)
+            .setPackage(packageName)
+            .putExtra(EXTRA_PROFILE_ID, profileId)
+            .putExtra(EXTRA_PING_REQUEST_ID, requestId)
+            .putExtra(EXTRA_PING_MS, latency)
+            .putExtra(EXTRA_PING_ERROR, pingError))
+
+        if (connected) {
+            startForeground(NOTIFICATION_ID, notification())
+        } else {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
     }
 
     override fun openTun(options: TunOptions): Int {
@@ -293,7 +338,7 @@ class AuraVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     }
     override fun connectSSHAgent() = -1
 
-    private fun notification(): Notification {
+    private fun notification(content: String = "VPN подключён"): Notification {
         val channelId = "aura-vpn"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
@@ -309,7 +354,7 @@ class AuraVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, channelId)
                 .setContentTitle("Aura VPN")
-                .setContentText("VPN подключён")
+                .setContentText(content)
                 .setSmallIcon(android.R.drawable.stat_sys_warning)
                 .setContentIntent(openApp)
                 .setOngoing(true)
@@ -318,7 +363,7 @@ class AuraVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
                 .setContentTitle("Aura VPN")
-                .setContentText("VPN подключён")
+                .setContentText(content)
                 .setSmallIcon(android.R.drawable.stat_sys_warning)
                 .setContentIntent(openApp)
                 .setOngoing(true)
@@ -361,9 +406,15 @@ class AuraVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         const val ACTION_CONNECT = "app.aura.vpn.CONNECT"
         const val ACTION_DISCONNECT = "app.aura.vpn.DISCONNECT"
         const val ACTION_STATE = "app.aura.vpn.STATE"
+        const val ACTION_PING = "app.aura.vpn.PING"
+        const val ACTION_PING_RESULT = "app.aura.vpn.PING_RESULT"
         const val EXTRA_PROFILE_ID = "profile-id"
         const val EXTRA_CONNECTED = "connected"
         const val EXTRA_ERROR = "error"
+        const val EXTRA_PING_REQUEST_ID = "ping-request-id"
+        const val EXTRA_PING_MS = "ping-ms"
+        const val EXTRA_PING_ERROR = "ping-error"
+        private const val PING_TIMEOUT_MS = 5_000
         @Volatile
         var connected = false
             private set
@@ -378,6 +429,15 @@ class AuraVpnService : VpnService(), PlatformInterface, CommandServerHandler {
 
         fun disconnect(context: Context) {
             context.startService(Intent(context, AuraVpnService::class.java).setAction(ACTION_DISCONNECT))
+        }
+
+        fun ping(context: Context, profileId: Long, requestId: Int) {
+            val intent = Intent(context, AuraVpnService::class.java)
+                .setAction(ACTION_PING)
+                .putExtra(EXTRA_PROFILE_ID, profileId)
+                .putExtra(EXTRA_PING_REQUEST_ID, requestId)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
+            else context.startService(intent)
         }
     }
 }

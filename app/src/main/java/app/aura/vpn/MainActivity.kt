@@ -22,11 +22,13 @@ class MainActivity : Activity() {
     private var pendingProfileId = -1L
     private val stateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: android.content.Context?, intent: Intent?) {
-            if (intent?.action != AuraVpnService.ACTION_STATE) return
-            sendState(
-                intent.getBooleanExtra(AuraVpnService.EXTRA_CONNECTED, false),
-                intent.getStringExtra(AuraVpnService.EXTRA_ERROR)
-            )
+            when (intent?.action) {
+                AuraVpnService.ACTION_STATE -> sendState(
+                    intent.getBooleanExtra(AuraVpnService.EXTRA_CONNECTED, false),
+                    intent.getStringExtra(AuraVpnService.EXTRA_ERROR)
+                )
+                AuraVpnService.ACTION_PING_RESULT -> sendPingResult(intent)
+            }
         }
     }
 
@@ -56,7 +58,10 @@ class MainActivity : Activity() {
             loadUrl("file:///android_asset/aura2.html")
         }
         setContentView(webView)
-        val filter = IntentFilter(AuraVpnService.ACTION_STATE)
+        val filter = IntentFilter().apply {
+            addAction(AuraVpnService.ACTION_STATE)
+            addAction(AuraVpnService.ACTION_PING_RESULT)
+        }
         if (android.os.Build.VERSION.SDK_INT >= 33) {
             registerReceiver(stateReceiver, filter, RECEIVER_NOT_EXPORTED)
         } else {
@@ -90,6 +95,20 @@ class MainActivity : Activity() {
             .put("error", error ?: JSONObject.NULL)
         webView.post {
             webView.evaluateJavascript("window.onAuraVpnState(${payload});", null)
+        }
+    }
+
+    private fun sendPingResult(intent: Intent) {
+        val payload = JSONObject()
+            .put("requestId", intent.getIntExtra(AuraVpnService.EXTRA_PING_REQUEST_ID, -1))
+            .put("profileId", intent.getLongExtra(AuraVpnService.EXTRA_PROFILE_ID, -1))
+            .put("latencyMs", intent.getLongExtra(AuraVpnService.EXTRA_PING_MS, -1))
+            .put("error", intent.getStringExtra(AuraVpnService.EXTRA_PING_ERROR))
+        webView.post {
+            webView.evaluateJavascript(
+                "window.onAuraPingResult && window.onAuraPingResult($payload);",
+                null
+            )
         }
     }
 
@@ -169,6 +188,11 @@ class MainActivity : Activity() {
         fun disconnect() {
             AuraVpnService.disconnect(this@MainActivity)
             sendState(false, null)
+        }
+
+        @JavascriptInterface
+        fun pingServer(id: Long, requestId: Int) {
+            AuraVpnService.ping(this@MainActivity, id, requestId)
         }
 
         @JavascriptInterface

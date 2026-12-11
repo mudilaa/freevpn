@@ -92,6 +92,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .row:active{transform:scale(.985)}.row.sel{border-color:var(--ac);background:color-mix(in srgb,var(--ac) 9%,var(--s1))}
 .row.gone{opacity:0;transform:translateX(50px);max-height:0;margin:0;padding-top:0;padding-bottom:0;border-width:0;overflow:hidden}
 .tag{font-size:11px;color:var(--mt);background:var(--s2);padding:2px 7px;border-radius:6px;margin-right:6px}
+.probe{width:34px;height:34px;display:grid;place-items:center;border-radius:10px;background:var(--s2);color:var(--ac);flex:none}.probe svg{width:18px;height:18px}
 .del{color:var(--mt);padding:6px}.empty{text-align:center;color:var(--mt);padding:40px 0}
 .ck{width:22px;height:22px;flex:none;color:var(--ac);opacity:0;transform:scale(.4);transition:all .35s cubic-bezier(.3,1.6,.5,1)}.on>.ck,.sel>.ck{opacity:1;transform:none}
 /* settings */
@@ -231,8 +232,9 @@ const fmt=b=>b>1048576?(b/1048576).toFixed(1)+' МБ/с':(b/1024).toFixed(0)+' �
 const fb=b=>b>1073741824?(b/1073741824).toFixed(2)+' ГБ':(b/1048576).toFixed(1)+' МБ';
 const hms=s=>[s/3600|0,s/60%60|0,s%60].map(x=>String(x).padStart(2,'0')).join(':');
 function upd(id){document.querySelectorAll(`[data-p="${id}"]`).forEach(e=>{e.className='pg '+pc(ping[id]);e.textContent=pt(ping[id])})}
-function testOne(s){if(!s)return;ping[s.id]=null;upd(s.id);toast('Измерение пинга пока недоступно')}
-async function testAll(){toast('Измерение пинга пока недоступно')}
+let pingRequestId=0;const pendingPings=new Set();
+function testOne(s){if(!s)return;if(!window.AndroidVpn){toast('Проверка доступна в приложении Android');return}const requestId=++pingRequestId;pendingPings.add(requestId);ping[s.id]='…';upd(s.id);window.AndroidVpn.pingServer(s.id,requestId);setTimeout(()=>{if(pendingPings.delete(requestId)){ping[s.id]='t';upd(s.id)}},12000)}
+window.onAuraPingResult=result=>{if(!pendingPings.delete(result.requestId))return;ping[result.profileId]=result.latencyMs>=0?result.latencyMs:'t';upd(result.profileId);if(result.error)toast(result.error);else toast(`TCP-пинг: ${result.latencyMs} мс`)};
 const stText=()=>S.busy?'Подключение…':S.on?'Подключено':'Нажмите для подключения';
 function hs(){const p=$('#hero .pw');if(p){p.classList.toggle('on-state',S.on);p.classList.toggle('busy',S.busy)}const a=$('#st');if(a)a.textContent=stText();const b=$('#pill');if(b){b.className='pill '+(S.on?'on':'');b.textContent=S.on?'● Защищено':'Не защищено'}const m=$('#tm');if(m)m.textContent=S.on?hms(secs):''}
 function toggle(){if(S.busy)return;buzz();
@@ -265,8 +267,8 @@ function home(){const c=cur();return `<div class="top"><div class="logo">Aura</d
 <div class="card"><div class="sub">Счётчики трафика появятся в следующей версии. Приложение не подменяет их случайными значениями.</div></div>
 <div class="card"><div class="sub">Режим: весь трафик через VPN · DNS: 1.1.1.1</div></div>`}
 function servers(){const l=[...S.servers];
- return `<h1>Серверы</h1><div class="bar"><button class="btn pr" onclick="sheet('add')">${ic('plus')} Добавить сервер</button></div><div class="card"><div class="sub">Импорт ссылок VLESS, VMess, Trojan, Shadowsocks и Hysteria2. Серверы не предустановлены.</div></div><div>`+
- (l.length?l.map((s,i)=>`<div class="row ${s.id===S.sel?'sel':''}" style="--i:${i}" data-id="${s.id}" onclick="pick(${s.id})" role="button" tabindex="0"><div class="fl">${s.fl}</div><div class="grow"><div class="nm">${s.n}</div><div class="sub"><span class="tag">${s.p}</span>${s.tr}</div></div>${ic('ck','class="i ck"')}<button class="del" aria-label="Удалить" onclick="event.stopPropagation();rm(${s.id},this)">${ic('x','style="width:18px;height:18px"')}</button></div>`).join(''):'<div class="empty">Список пуст. Добавьте свою ссылку конфигурации.</div>')+'</div>'}
+ return `<h1>Серверы</h1><div class="bar"><button class="btn pr" onclick="sheet('add')">${ic('plus')} Добавить сервер</button></div><div class="card"><div class="sub">Импорт ссылок VLESS, VMess, Trojan, Shadowsocks и Hysteria2. Подписки проверяются с совместимыми User-Agent приложений.</div></div><div>`+
+ (l.length?l.map((s,i)=>`<div class="row ${s.id===S.sel?'sel':''}" style="--i:${i}" data-id="${s.id}" onclick="pick(${s.id})" role="button" tabindex="0"><div class="fl">${s.fl}</div><div class="grow"><div class="nm">${s.n}</div><div class="sub"><span class="tag">${s.p}</span>${s.tr}</div></div><div class="pg ${pc(ping[s.id])}" data-p="${s.id}">${pt(ping[s.id])}</div><button class="probe" title="Проверить TCP-пинг" aria-label="Проверить TCP-пинг" onclick="event.stopPropagation();testOne(S.servers.find(x=>x.id===${s.id}))">${ic('bolt')}</button>${ic('ck','class="i ck"')}<button class="del" aria-label="Удалить" onclick="event.stopPropagation();rm(${s.id},this)">${ic('x','style="width:18px;height:18px"')}</button></div>`).join(''):'<div class="empty">Список пуст. Добавьте свою ссылку конфигурации.</div>')+'</div>'}
 function pick(id){buzz();if(S.on)window.AndroidVpn?.disconnect();S.sel=id;save();document.querySelectorAll('.row').forEach(r=>r.classList.toggle('sel',r.dataset.id==id));draw()}
 function rm(id,el){const r=el.closest('.row');r.classList.add('gone');setTimeout(()=>{if(S.on&&S.sel===id)window.AndroidVpn?.disconnect();window.AndroidVpn?.removeServer(id);S.servers=S.servers.filter(s=>s.id!==id);if(S.sel===id)S.sel=S.servers[0]?.id||null;save();r.remove();draw();toast('Сервер удалён')},280)}
 const tile=t=>{t=res(t);return `<span class="pvt" style="background:${t.bg}"><i style="background:${t.ac}"></i></span>`};
@@ -326,7 +328,6 @@ function navSet(){const n=$('#nav'),i=TABS.findIndex(t=>t[0]===S.tab);n.style.se
 function go(t){if(t===S.tab)return;const d=TABS.findIndex(x=>x[0]===t)>TABS.findIndex(x=>x[0]===S.tab)?'r':'l';S.tab=t;navSet();$('#main').scrollTop=0;draw(d)}
 function draw(a){const m=$('#main'),y=m.scrollTop,c=a?(a===1?'anim':'anim '+a):'';m.innerHTML=`<div class="${c}">${{home,servers,look,settings}[S.tab]()}</div>`;m.scrollTop=y}
 applyTheme();navInit();draw('r');
-setTimeout(()=>S.servers.forEach(s=>testOne(s)),500);
 if(S.cfg.auto)setTimeout(toggle,1000);
 </script>
 </body>

@@ -15,6 +15,7 @@ object SubscriptionImporter {
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 20_000
     private val supportedSchemes = setOf("vless", "vmess", "trojan", "ss", "hysteria2", "hy2")
+    private val subscriptionUserAgents = listOf("Happ", "V2RayTun", "v2rayNG")
 
     @Throws(IOException::class, IllegalArgumentException::class)
     fun fetch(url: String): List<ServerProfile> {
@@ -24,7 +25,14 @@ object SubscriptionImporter {
         } catch (_: Exception) {
             throw IllegalArgumentException("Некорректный адрес подписки")
         }
-        val body = readSubscription(validateUrl(parsedUrl))
+        val subscriptionUrl = validateUrl(parsedUrl)
+        val body = subscriptionUserAgents
+            .asSequence()
+            .map { userAgent -> readSubscription(subscriptionUrl, userAgent) }
+            .firstOrNull { !isDeviceUnsupported(it) }
+            ?: throw IllegalArgumentException(
+                "Сервис отклонил приложение как неподдерживаемое устройство"
+            )
         val payload = decodePayload(body)
         val profiles = payload.lineSequence()
             .map { it.trim().removePrefix("\uFEFF") }
@@ -51,7 +59,7 @@ object SubscriptionImporter {
         return profiles
     }
 
-    private fun readSubscription(initialUrl: URI): String {
+    private fun readSubscription(initialUrl: URI, userAgent: String): String {
         var currentUrl = initialUrl
         repeat(MAX_REDIRECTS + 1) { redirect ->
             val connection = URL(currentUrl.toString()).openConnection() as HttpsURLConnection
@@ -61,6 +69,7 @@ object SubscriptionImporter {
             connection.requestMethod = "GET"
             connection.setRequestProperty("Accept", "text/plain, application/octet-stream")
             connection.setRequestProperty("Accept-Encoding", "identity")
+            connection.setRequestProperty("User-Agent", userAgent)
             try {
                 when (val status = connection.responseCode) {
                     HttpsURLConnection.HTTP_OK -> return readBody(connection)
@@ -72,7 +81,11 @@ object SubscriptionImporter {
                             ?: throw IOException("Сервер подписки вернул перенаправление без адреса")
                         currentUrl = validateUrl(currentUrl.resolve(location))
                     }
-                    else -> throw IOException("Сервер подписки ответил кодом $status")
+                    else -> {
+                        val errorBody = connection.errorStream?.use(::readStream).orEmpty()
+                        if (isDeviceUnsupported(errorBody)) return errorBody
+                        throw IOException("Сервер подписки ответил кодом $status")
+                    }
                 }
             } finally {
                 connection.disconnect()
@@ -82,19 +95,28 @@ object SubscriptionImporter {
     }
 
     private fun readBody(connection: HttpsURLConnection): String {
+        return connection.inputStream.use(::readStream)
+    }
+
+    private fun readStream(input: java.io.InputStream): String {
         val output = ByteArrayOutputStream()
-        connection.inputStream.use { input ->
-            val buffer = ByteArray(8192)
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                require(output.size() + count <= MAX_RESPONSE_BYTES) {
-                    "Ответ подписки превышает допустимый размер"
-                }
-                output.write(buffer, 0, count)
+        val buffer = ByteArray(8192)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            require(output.size() + count <= MAX_RESPONSE_BYTES) {
+                "Ответ подписки превышает допустимый размер"
             }
+            output.write(buffer, 0, count)
         }
         return output.toString(Charsets.UTF_8.name())
+    }
+
+    private fun isDeviceUnsupported(body: String): Boolean {
+        val normalized = body.lowercase()
+        return (normalized.contains("device") &&
+            (normalized.contains("not supported") || normalized.contains("unsupported"))) ||
+            normalized.contains("устройство не поддерживается")
     }
 
     private fun decodePayload(body: String): String {

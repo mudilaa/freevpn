@@ -5,10 +5,16 @@ server link you control or have permission to use from **Servers → Add server*
 
 Supported imports: `vless://` (including Reality), `vmess://`, `trojan://`,
 `ss://`, `hysteria2://` / `hy2://`, and HTTPS subscriptions containing
-supported links as plain text or Base64. Subscription links are fetched once;
-profiles are saved individually and are not automatically refreshed. The app requests Android's VPN
-permission on the first connection and routes device traffic through the
-selected profile. TLS certificate validation stays enabled.
+supported links as plain text or Base64. Subscription requests retry with
+common client User-Agent values if the provider says the device is unsupported.
+Subscription links are fetched once; profiles are saved individually and are
+not automatically refreshed. The app requests Android's VPN permission on the
+first connection and routes device traffic through the selected profile. TLS
+certificate validation stays enabled.
+
+Each server has a manual TCP-connect latency check. This measures the server
+port's TCP response time, not end-to-end VPN throughput; UDP-only servers may
+not respond to this check.
 
 ## Building
 
@@ -22,5 +28,5 @@ GPL-3.0-or-later; see `LICENSE` and `THIRD_PARTY_NOTICES.md`.
 
 ## Current limitations
 
-Per-app routing, ping checks, and live traffic counters are not implemented.
-The UI does not show demo servers or simulated connection statistics.
+Per-app routing and live traffic counters are not implemented. The UI does not
+show demo servers or simulated connection statistics.

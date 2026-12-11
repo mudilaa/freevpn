@@ -7,6 +7,10 @@ android {
     namespace = "app.aura.vpn"
     compileSdk = 36
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     defaultConfig {
         applicationId = "app.aura.vpn"
         minSdk = 26

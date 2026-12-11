@@ -182,7 +182,7 @@ class AuraVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         }
         while (routes.hasNext()) {
             val route = routes.next()
-            builder.addRoute(route.address, route.prefix)
+            builder.addRoute(route.address(), route.prefix())
         }
     }
 
@@ -190,7 +190,10 @@ class AuraVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         while (routes.hasNext()) {
             val route = routes.next()
             builder.excludeRoute(
-                android.net.IpPrefix(java.net.InetAddress.getByName(route.address), route.prefix)
+                android.net.IpPrefix(
+                    java.net.InetAddress.getByName(route.address()),
+                    route.prefix()
+                )
             )
         }
     }
